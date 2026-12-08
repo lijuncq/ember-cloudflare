@@ -748,9 +748,9 @@ Objects, D1 or speed call for something else.
   shown in its attachment, as a room's socket does.
 - **A bot is found by its id, so its token needs no index.** Campfire keeps a bot's token in
   `users.bot_token` under a unique index, and finds the bot a key names by its id and token together
-  (`User.authenticate_bot`). Ours keeps the token in the same column (workspace migration 0027)
-  without the index: a key is the bot's id and its token, so the primary key finds the bot, and two
-  bots with the same token would still have different keys. A bot has at most one webhook, so
+  (`User.authenticate_bot`). Ember uses the same column (workspace migration 0027) and looks up the bot by id.
+  New records hold a versioned token. For older records Ember derives the direct API token from the
+  stored value and the workspace secret. A bot has at most one webhook, so
   `webhooks` is keyed by the bot, where Campfire's numbers its rows and indexes their `user_id`, and
   a bot has a row only while it has a URL to deliver to.
 - **A file's record lives in its room, and R2 keeps what serving it needs.** Campfire keeps every
@@ -901,7 +901,10 @@ Objects, D1 or speed call for something else.
   through a partial index on `(parent_id, id)`, which holds only replies, and so is the summary under
   a message with replies, read with the message: how many there are, when the newest came, and the
   `THREAD_FACES` people who wrote the newest, so nothing has to keep it up to date as replies come and
-  go. A message deleted while its thread has replies stays, emptied, with `deleted` set, until its
+  go. When a thread's replies change, the room logs when its newest reply came, for the Workspace to
+  trim its follows to, as the latest `created_at`, since replies sent at once can take their ids in
+  another order than their times, through a partial index on `(parent_id, created_at)` (room migration
+  0099). A message deleted while its thread has replies stays, emptied, with `deleted` set, until its
   last reply goes too. `room_events.in_room` is 0 for a reply sent only to its thread, which marks
   the room unread for nobody and isn't its latest activity, and an upload's row in `blobs` keeps the
   thread it goes to in `parent_id`, and in `also_sent` whether it goes to the room too.

@@ -131,10 +131,20 @@ file**, then **Create new file**, with what
 [Ember's](https://github.com/NYLLON-SOFTWARE/ember-cloudflare/blob/main/.github/workflows/update-ember.yml)
 has.
 
+To upgrade an existing copy to release verification, copy `update-ember.ts` and `jsonc.ts` from
+`apps/worker/scripts/` on the official repository's reviewed `main` commit into the same directory in
+your copy. If you use a beta workflow, replace `.github/workflows/update-ember-beta.yml` with
+`apps/worker/scripts/update-ember-beta.yml` from that same commit. For each open update, compare its
+recorded commit to the official release commit. Save any local conflict resolutions before recreating
+an older update branch that has no source commit.
+
 The workflow looks for a newer release every Monday, or when you run it from the Actions tab (Update
 Ember, then Run workflow), and opens a pull request, "Update Ember to v1.2.3", that links to what's
-new. It brings releases alone, never a beta unless you ask for one, as [Betas](#betas) says. Merging
-it deploys the update, as every push to `main` does, and that's all: each room's and the
+new. It brings releases alone, never a beta unless you ask for one, as [Betas](#betas) says. Before
+using a release tag, the updater checks its exact commit against the first-parent history of Ember's
+`main` and the commit that introduced the matching Worker version. It skips tags that fail this check. The pull
+request names that full commit so it can be reviewed independently of the tag. Merging it deploys
+the update, as every push to `main` does, and that's all: each room's and the
 workspace's tables bring themselves up to date the first time they open. A page left open goes on
 running the Ember it loaded, so within a minute of the deploy while it's shown, or as it's shown
 again, it says **Ember has been updated**, with **Reload** to load the update. Closing the pull request
@@ -215,13 +225,13 @@ To try a beta:
   workflow on GitHub, where **Run workflow** runs it, or, while the copy hasn't the workflow,
   **Add GitHub action to try betas** opens GitHub's editor with Ember's filled in,
   `apps/worker/scripts/update-ember-beta.yml`, for you to commit. It runs the update script from
-  Ember's newest release or beta rather than the copy's own, so it works however old the copy is.
+  Ember's canonical `main` branch, so it works however old the copy is.
   Update Ember's **Take Ember's newest beta** box, in the workflow Ember has had since 0.5 beta 1,
-  does the same with the copy's own script. Elsewhere, as on GitLab, run the beta's script in a
-  clone of the copy, and push the branch it makes:
+  does the same with the copy's own script. Elsewhere, as on GitLab, run Ember's current update
+  script in a clone of the copy, and push the branch it makes:
 
   ```sh
-  git fetch https://github.com/NYLLON-SOFTWARE/ember-cloudflare.git refs/tags/v0.5.0-beta.1
+  git fetch https://github.com/NYLLON-SOFTWARE/ember-cloudflare.git refs/heads/main
   mkdir ../ember-beta && git archive FETCH_HEAD apps/worker/scripts | tar -x -C ../ember-beta
   node ../ember-beta/apps/worker/scripts/update-ember.ts --beta   # makes update-ember/v0.5.0-beta.1
   git push -u origin update-ember/v0.5.0-beta.1                   # then merge it into main
@@ -402,7 +412,7 @@ pnpm exec wrangler secret put TURNSTILE_SECRET_KEY
 ```
 
 `pnpm run deploy` uploads the two when its environment has them, as it does Memberful's keys, so the
-Preview workflow passes repository secrets of the same names through.
+Preview workflow passes the corresponding `DEPLOY_` secrets from the `preview` environment through.
 
 ### Memberful sign-in
 
@@ -451,7 +461,7 @@ pnpm exec wrangler secret put MEMBERFUL_API_KEY
 
 Or add them under the Worker's Settings, Variables and Secrets in the Cloudflare dashboard, as the type
 Secret, since a deploy takes away plain text ones. `pnpm run deploy` uploads them too when its
-environment has them, so the Preview workflow passes repository secrets of the same names through.
+environment has them, so the Preview workflow passes the corresponding `DEPLOY_` secrets from the `preview` environment through.
 
 While it's on, the sign-in page offers Member? Sign in with Memberful under its form. Someone with an
 active subscription, or the all access pass, signs in as the person their Memberful account is
@@ -569,8 +579,8 @@ Workspace settings:
 
 A deployment can give the issuer and app as the secrets `SSO_ISSUER`, `SSO_CLIENT_ID` and
 `SSO_CLIENT_SECRET` instead, which take the place of any the card set up. `pnpm run deploy` uploads
-them when its environment has them, and the Preview workflow passes repository secrets of the same
-names through.
+them when its environment has them, and the Preview workflow passes the corresponding `DEPLOY_` secrets from the `preview`
+environment through.
 
 Someone who signs in with the provider signs in as the person their account there is linked to, or
 else joins as a new member, in every open room, named as the provider names them, passing over a
@@ -711,8 +721,7 @@ the From address to edit under **Email** in Admin:
 pnpm exec wrangler secret put RESEND_API_KEY     # add --name <worker> for a Worker not named in wrangler.jsonc
 ```
 
-`pnpm run deploy` uploads it when its environment has it, so the Preview workflow passes a
-repository secret of the same name through.
+`pnpm run deploy` uploads it when its environment has it, so the Preview workflow passes `DEPLOY_RESEND_API_KEY` from the `preview` environment through.
 
 With Cloudflare Email Service, in beta since April 2026:
 
@@ -1751,17 +1760,25 @@ the TURN service when it's used with the Realtime SFU.
 ### A preview from GitHub Actions
 
 The Preview workflow (`.github/workflows/preview.yml`) deploys `main` to a Worker named
-`ember-production` on your workers.dev subdomain when run by hand from the Actions tab. It needs two
-repository secrets, and skips without them:
+`ember-production` on your workers.dev subdomain when run by hand from the Actions tab. Before deploying, open **Settings → Environments** in GitHub. Create `preview`
+and `demo`. For each, choose **Selected branches and tags** and add exactly one **Branch** rule for
+`main`. Keep the tag list empty. Require review for changes to `main`, including the code and scripts the workflows run.
 
-- `CLOUDFLARE_API_TOKEN`: a token made from the "Edit Cloudflare Workers" template.
-- `CLOUDFLARE_ACCOUNT_ID`: under Account details on the Workers & Pages overview.
+Create each environment's own `DEPLOY_CLOUDFLARE_API_TOKEN` and `DEPLOY_CLOUDFLARE_ACCOUNT_ID`.
+Use a Cloudflare token scoped to the intended account and deployment resources. Preview skips the
+deploy when either value is missing. Optional Worker secrets use the same prefix, for example
+`DEPLOY_MEMBERFUL_CLIENT_SECRET` in `preview` supplies the Worker's `MEMBERFUL_CLIENT_SECRET`.
+
+When migrating, restrict both environments first. Rotate previously shared deployment and application
+credentials at their providers, update the corresponding Worker bindings, and delete the old Actions
+repository secrets. For shared organization secrets, remove this repository from their access lists.
+Keep deployment credentials exclusively in the restricted environments, including the new names.
 
 The first deploy makes the Worker's `SESSION_SECRET` and VAPID key pair, and later ones keep them;
 they go up with the deploy, never in its logs, as the account's ID does, for Set up Ember AI to fill
 in. A public repository's Actions logs are public too, so
 the workflow prints no setup link and makes no setup token: the Worker takes its token from an
-`EMBER_SETUP_TOKEN` repository secret, if you add one (`openssl rand -hex 32`) before the first
+`DEPLOY_EMBER_SETUP_TOKEN` secret in `preview`, if you add one (`openssl rand -hex 32`) before the first
 deploy, and the run's log then says to open `<the preview>/first_run#token=<your token>` to set
 Ember up. Without the secret, the deploy check says nobody can set the preview up until you give it
 a setup password with `wrangler secret put EMBER_SETUP_PASSWORD --name ember-production`, which asks
@@ -1786,11 +1803,12 @@ run's summary and under the repository's Deployments.
 
 The Demo workflow (`.github/workflows/demo.yml`), run by hand from the Actions tab, deploys `main` to
 a Worker of its own, `ember-demo`, with its own R2 bucket, and has `pnpm seed`'s made-up team set it
-up and talk, for people to try Ember without touching the preview. It takes the same two repository
-secrets, and the bucket has to exist first: `pnpm exec wrangler r2 bucket create ember-demo`. Its
-first run takes a setup token (`openssl rand -hex 32`) and everyone's password, which the run masks
-in its log. Sign in as Maya Chen, its administrator, to find its join link in Membership, and pass that
-on to whoever's trying it. A run without them brings the demo up to `main`'s code.
+up and talk, for people to try Ember without touching the preview. Give the `demo` environment its own Cloudflare credentials as described above.
+Create its R2 bucket before the first run with `pnpm exec wrangler r2 bucket create ember-demo`.
+To populate a new demo, set `DEPLOY_EMBER_SETUP_TOKEN` (generate it with `openssl rand -hex 32`)
+and `DEPLOY_EMBER_SEED_PASSWORD` in that environment and select **Set up a new demo and populate its
+sample team** when running the workflow. Sign in as Maya Chen, its administrator, to find the join
+link in Membership. Leave the box unchecked to deploy an update to an existing demo.
 
 ### Resetting a password
 
@@ -1848,6 +1866,10 @@ What a self-hoster should know, beyond keeping the setup password and link to th
 - A file's address is signed and never expires: whoever has it can open the file until its message
   is deleted, as with Active Storage's links. A bot is given the addresses of the files in its rooms,
   with the messages its webhook is sent and those the bot API answers, so it can read them.
+- On the first upgrade to versioned bot keys, existing direct bot API keys are replaced, including
+  for bots whose webhook has been removed. Copy each replacement from **Admin → Chat bots** into any
+  integration that uses the direct key. Current room-scoped webhook callbacks keep working. Changing
+  `SESSION_SECRET` also changes these replacement keys until you use **Reset key** for that bot.
 - A bot's webhook payload carries a key of the webhook's own, never the bot's. It posts and reads as
   the bot in the message's room alone, and stops working once the webhook's URL changes or it's
   removed, or the bot's key is reset, so a server Ember no longer delivers to can't go on posting as
